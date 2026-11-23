@@ -68,6 +68,9 @@ class Go1RMA(joystick.Joystick):
   ):
     if config is None:
       config = default_config()
+    # registry.load() normally triggers this download; we construct the env
+    # directly, so make sure the Go1 meshes from MuJoCo Menagerie exist.
+    mjx_env.ensure_menagerie_exists()
     super().__init__(task=task, config=config, config_overrides=config_overrides)
     if self._config.impl != "jax":
       raise ValueError(
