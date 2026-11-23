@@ -56,12 +56,20 @@ def default_config() -> config_dict.ConfigDict:
       # (0.004 at 50 Hz -> on average every 5 s, as in RMA).
       resample_prob=0.004,
       resample_on_fall=True,
-      # Curriculum: the sampling range grows linearly from the nominal
-      # values (friction 0.6, payload 0, strength 1.0) to the full training
-      # range over this many env steps *per environment* (20 steps per PPO
-      # iteration -> 12000 = first 600 iterations). 0 disables it (full range
-      # from the start; use this for evaluation).
-      curriculum_steps=12000,
+      # Performance-gated curriculum (per environment). The sampling range is
+      # the full training range shrunk towards the nominal values (friction
+      # 0.6, payload 0, strength 1.0) by a level in [0, 1]. Each env tracks an
+      # EMA (time constant ~5 s) of its velocity-tracking reward (in [0, 1];
+      # standing still gives ~0.32, walking ~0.9). The level rises while the
+      # EMA > curriculum_up and falls while it < curriculum_down; going from
+      # 0 to 1 takes curriculum_ramp_steps env steps of good tracking
+      # (20 steps per PPO iteration -> 8000 = 400 iterations).
+      # curriculum=False: full range from the start (use for evaluation).
+      curriculum=True,
+      curriculum_ramp_steps=8000,
+      curriculum_up=0.75,
+      curriculum_down=0.5,
+      curriculum_ema_steps=250,
   )
   return cfg
 
@@ -110,12 +118,19 @@ class Go1RMA(joystick.Joystick):
   def param_high(self) -> jax.Array:
     return self._param_high
 
-  def curriculum_level(self, curriculum_step: jax.Array) -> jax.Array:
-    """0 -> nominal values only, 1 -> full training range."""
-    n = self._config.dyn_config.curriculum_steps
-    if n <= 0:
-      return jp.ones(())
-    return jp.clip(curriculum_step / n, 0.0, 1.0)
+  def _update_curriculum(self, info: dict[str, Any], tracking: jax.Array):
+    """Updates the per-env tracking EMA and curriculum level in place."""
+    d = self._config.dyn_config
+    if not d.curriculum:
+      return
+    # Only judge steps with a real walking command: with |v_cmd| ~ 0, standing
+    # still tracks perfectly and would raise the level spuriously.
+    moving = jp.linalg.norm(info["command"][:2]) > 0.3
+    ema = info["track_ema"] + moving * (tracking - info["track_ema"]) / d.curriculum_ema_steps
+    rate = moving / d.curriculum_ramp_steps
+    delta = rate * (ema > d.curriculum_up) - rate * (ema < d.curriculum_down)
+    info["track_ema"] = ema
+    info["curriculum_level"] = jp.clip(info["curriculum_level"] + delta, 0.0, 1.0)
 
   def sample_params(self, rng: jax.Array, level: jax.Array = 1.0) -> jax.Array:
     """Samples e_t from the training range shrunk towards nominal by `level`."""
@@ -186,18 +201,21 @@ class Go1RMA(joystick.Joystick):
   def reset(self, rng: jax.Array) -> mjx_env.State:
     rng, param_key = jax.random.split(rng)
     state = super().reset(rng)
-    # Persists across auto-resets (playground only resets data/obs), so it
-    # counts env steps since the start of training.
-    state.info["curriculum_step"] = jp.zeros((), dtype=jp.int32)
+    # info persists across auto-resets (playground only resets data/obs),
+    # so the curriculum state lives for the whole training run.
+    curriculum = self._config.dyn_config.curriculum
+    state.info["curriculum_level"] = jp.zeros(()) if curriculum else jp.ones(())
+    state.info["track_ema"] = jp.zeros(())
     state.info["env_params_raw"] = self.sample_params(
-        param_key, self.curriculum_level(state.info["curriculum_step"])
+        param_key, state.info["curriculum_level"]
     )
     state.info["base_linvel"] = self.get_local_linvel(state.data)
     state.info["reward_unclipped"] = jp.zeros(())
     state.metrics["reward_unclipped"] = jp.zeros(())
     for i, name in enumerate(PARAM_NAMES):
       state.metrics[f"env_params/{name}"] = state.info["env_params_raw"][i]
-    state.metrics["env_params/curriculum_level"] = jp.zeros(())
+    state.metrics["env_params/curriculum_level"] = state.info["curriculum_level"]
+    state.metrics["env_params/track_ema"] = state.info["track_ema"]
     obs = self._get_obs(state.data, state.info)
     return state.replace(obs=obs)  # pyrefly: ignore[missing-attribute]
 
@@ -225,8 +243,7 @@ class Go1RMA(joystick.Joystick):
 
     # [RMA] Possibly re-sample e_t; takes effect from the next physics step.
     d = self._config.dyn_config
-    state.info["curriculum_step"] = state.info["curriculum_step"] + 1
-    level = self.curriculum_level(state.info["curriculum_step"])
+    level = state.info["curriculum_level"]
     state.info["rng"], resample_key, param_key = jax.random.split(
         state.info["rng"], 3
     )
@@ -244,6 +261,7 @@ class Go1RMA(joystick.Joystick):
     rewards = self._get_reward(
         data, action, state.info, state.metrics, done, first_contact, contact
     )
+    self._update_curriculum(state.info, rewards["tracking_lin_vel"])  # [RMA]
     rewards = {
         k: v * self._config.reward_config.scales[k] for k, v in rewards.items()
     }
@@ -275,7 +293,8 @@ class Go1RMA(joystick.Joystick):
     state.metrics["reward_unclipped"] = reward_unclipped  # [RMA]
     for i, name in enumerate(PARAM_NAMES):  # [RMA]
       state.metrics[f"env_params/{name}"] = state.info["env_params_raw"][i]
-    state.metrics["env_params/curriculum_level"] = level  # [RMA]
+    state.metrics["env_params/curriculum_level"] = state.info["curriculum_level"]  # [RMA]
+    state.metrics["env_params/track_ema"] = state.info["track_ema"]  # [RMA]
 
     done = done.astype(reward.dtype)
     state = state.replace(  # pyrefly: ignore[missing-attribute]

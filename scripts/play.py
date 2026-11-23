@@ -72,7 +72,7 @@ def main(argv):
     cfg.dyn_config.resample_prob = 0.0
     cfg.dyn_config.resample_on_fall = False
   overrides = dict(run_cfg.get("env_overrides") or {})
-  overrides["dyn_config.curriculum_steps"] = 0  # always evaluate on full range
+  overrides["dyn_config.curriculum"] = False  # always evaluate on full range
   env = Go1RMA(config=cfg, config_overrides=overrides)
 
   # Rebuild the policy through the runner (1 dummy env) and load weights.
