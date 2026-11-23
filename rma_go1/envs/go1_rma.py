@@ -56,6 +56,12 @@ def default_config() -> config_dict.ConfigDict:
       # (0.004 at 50 Hz -> on average every 5 s, as in RMA).
       resample_prob=0.004,
       resample_on_fall=True,
+      # Curriculum: the sampling range grows linearly from the nominal
+      # values (friction 0.6, payload 0, strength 1.0) to the full training
+      # range over this many env steps *per environment* (20 steps per PPO
+      # iteration -> 12000 = first 600 iterations). 0 disables it (full range
+      # from the start; use this for evaluation).
+      curriculum_steps=12000,
   )
   return cfg
 
@@ -104,10 +110,18 @@ class Go1RMA(joystick.Joystick):
   def param_high(self) -> jax.Array:
     return self._param_high
 
-  def sample_params(self, rng: jax.Array) -> jax.Array:
-    return jax.random.uniform(
-        rng, (NUM_PARAMS,), minval=self._param_low, maxval=self._param_high
-    )
+  def curriculum_level(self, curriculum_step: jax.Array) -> jax.Array:
+    """0 -> nominal values only, 1 -> full training range."""
+    n = self._config.dyn_config.curriculum_steps
+    if n <= 0:
+      return jp.ones(())
+    return jp.clip(curriculum_step / n, 0.0, 1.0)
+
+  def sample_params(self, rng: jax.Array, level: jax.Array = 1.0) -> jax.Array:
+    """Samples e_t from the training range shrunk towards nominal by `level`."""
+    low = self._nominal_params + level * (self._param_low - self._nominal_params)
+    high = self._nominal_params + level * (self._param_high - self._nominal_params)
+    return jax.random.uniform(rng, (NUM_PARAMS,), minval=low, maxval=high)
 
   def normalize_params(self, params_raw: jax.Array) -> jax.Array:
     """Fixed affine map of the training range onto [-1, 1]."""
@@ -172,12 +186,18 @@ class Go1RMA(joystick.Joystick):
   def reset(self, rng: jax.Array) -> mjx_env.State:
     rng, param_key = jax.random.split(rng)
     state = super().reset(rng)
-    state.info["env_params_raw"] = self.sample_params(param_key)
+    # Persists across auto-resets (playground only resets data/obs), so it
+    # counts env steps since the start of training.
+    state.info["curriculum_step"] = jp.zeros((), dtype=jp.int32)
+    state.info["env_params_raw"] = self.sample_params(
+        param_key, self.curriculum_level(state.info["curriculum_step"])
+    )
     state.info["base_linvel"] = self.get_local_linvel(state.data)
     state.info["reward_unclipped"] = jp.zeros(())
     state.metrics["reward_unclipped"] = jp.zeros(())
     for i, name in enumerate(PARAM_NAMES):
       state.metrics[f"env_params/{name}"] = state.info["env_params_raw"][i]
+    state.metrics["env_params/curriculum_level"] = jp.zeros(())
     obs = self._get_obs(state.data, state.info)
     return state.replace(obs=obs)  # pyrefly: ignore[missing-attribute]
 
@@ -205,6 +225,8 @@ class Go1RMA(joystick.Joystick):
 
     # [RMA] Possibly re-sample e_t; takes effect from the next physics step.
     d = self._config.dyn_config
+    state.info["curriculum_step"] = state.info["curriculum_step"] + 1
+    level = self.curriculum_level(state.info["curriculum_step"])
     state.info["rng"], resample_key, param_key = jax.random.split(
         state.info["rng"], 3
     )
@@ -212,7 +234,9 @@ class Go1RMA(joystick.Joystick):
     if d.resample_on_fall:
       resample = resample | done
     state.info["env_params_raw"] = jp.where(
-        resample, self.sample_params(param_key), state.info["env_params_raw"]
+        resample,
+        self.sample_params(param_key, level),
+        state.info["env_params_raw"],
     )
 
     obs = self._get_obs(data, state.info)
@@ -251,6 +275,7 @@ class Go1RMA(joystick.Joystick):
     state.metrics["reward_unclipped"] = reward_unclipped  # [RMA]
     for i, name in enumerate(PARAM_NAMES):  # [RMA]
       state.metrics[f"env_params/{name}"] = state.info["env_params_raw"][i]
+    state.metrics["env_params/curriculum_level"] = level  # [RMA]
 
     done = done.astype(reward.dtype)
     state = state.replace(  # pyrefly: ignore[missing-attribute]

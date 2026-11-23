@@ -22,6 +22,7 @@ def make_env(resample_prob=0.0):
   cfg = default_config()
   cfg.dyn_config.resample_prob = resample_prob
   cfg.dyn_config.resample_on_fall = False
+  cfg.dyn_config.curriculum_steps = 0
   cfg.noise_config.level = 0.0
   env = Go1RMA(config=cfg)
   return env, jax.jit(env.reset), jax.jit(env.step)

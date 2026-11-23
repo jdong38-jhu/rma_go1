@@ -63,6 +63,11 @@ e_t = (friction, payload, motor_strength):
 * Within-episode change: after each physics step e_t is re-sampled with
   probability `dyn_config.resample_prob` (default 0.004 ≈ every 5 s) and on a
   fall. obs["env_params"] at time t equals the values the next action will see.
+* Curriculum (training only): the e_t sampling range grows linearly from the
+  nominal values (0.6, 0 kg, 1.0) to the full range over
+  `dyn_config.curriculum_steps` env steps (default 12000 = first 600 PPO
+  iterations). Without it PPO converges to standing still; with nominal
+  dynamics only it walks. `play.py` always evaluates with the full range.
 * Eval helpers: `env.set_env_params(state, raw)`, `env.set_command(state, cmd)`
   (set `dyn_config.resample_prob = 0` for fixed scenarios).
 * Logged for evaluation: `info["base_linvel"]` (body frame), `info["command"]`,
