@@ -44,6 +44,9 @@ STATE_DIM = 45  # stock 48 minus noisy linvel (3)
 def default_config() -> config_dict.ConfigDict:
   cfg = joystick.default_config()
   cfg.impl = "jax"
+  # Keep the noisy base linear velocity in the policy obs (48-dim state).
+  # Off by default to match the proposal's o_t; used for ablations.
+  cfg.include_base_linvel = False
   cfg.dyn_config = config_dict.create(
       # Training ranges. Also define the [-1, 1] normalisation of e_t.
       friction_range=[0.25, 1.25],
@@ -261,7 +264,10 @@ class Go1RMA(joystick.Joystick):
     stock = super()._get_obs(data, info)
     # stock["state"] = [noisy_linvel(3), gyro(3), gravity(3), q(12), qd(12),
     #                   last_act(12), command(3)] -> drop the first 3 entries.
-    state = stock["state"][3:]
+    if self._config.include_base_linvel:
+      state = stock["state"]
+    else:
+      state = stock["state"][3:]
     privileged_state = jp.concatenate([state, stock["privileged_state"][48:]])
     params_raw = info.get("env_params_raw", self._nominal_params)
     return {
