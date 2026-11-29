@@ -30,6 +30,10 @@ uv --no-config run python scripts/train.py --method ppo    --seed 1
 uv --no-config run python scripts/train.py --method oracle --seed 1
 #   out of GPU memory -> --num_envs 4096 --max_iterations 2500
 
+# Quantitative comparison on fixed scenarios (27 in-distribution e_t, 4 OOD,
+# 4 abrupt changes; fall rate and |vx - cmd|). CSV saved in the first run dir.
+uv --no-config run python scripts/evaluate.py --runs runs/<ppo_run>,runs/<oracle_run>
+
 # TensorBoard
 uv --no-config run tensorboard --logdir runs
 
@@ -108,4 +112,5 @@ rma_go1/wrapper.py         RSL-RL wrapper that forwards all obs groups
 scripts/train.py           training
 scripts/play.py            rollout, metrics, video
 scripts/check_env.py       environment sanity checks
+scripts/evaluate.py        batch evaluation on fixed / OOD / abrupt-change scenarios
 ```
