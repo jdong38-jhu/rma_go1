@@ -192,7 +192,13 @@ class Go1RMA(joystick.Joystick):
     info["steps_until_next_cmd"] = jp.full_like(
         state.info["steps_until_next_cmd"], jp.iinfo(jp.int32).max // 2
     )
-    return state.replace(info=info)  # pyrefly: ignore[missing-attribute]
+    # The current policy takes its first evaluation action before env.step().
+    # Update the observed command too, preserving the existing sensor noise.
+    obs = dict(state.obs)
+    obs["state"] = obs["state"].at[..., -3:].set(info["command"])
+    width = obs["state"].shape[-1]
+    obs["privileged_state"] = obs["privileged_state"].at[..., width-3:width].set(info["command"])
+    return state.replace(info=info, obs=obs)  # pyrefly: ignore[missing-attribute]
 
   # ---------------------------------------------------------------------------
   # MjxEnv API

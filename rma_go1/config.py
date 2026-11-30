@@ -9,7 +9,11 @@ from ml_collections import config_dict
 OBS_GROUPS = {
     # Baseline: domain-randomised PPO, policy does not see e_t.
     "ppo": {"policy": ["state"], "critic": ["privileged_state", "env_params"]},
-    # Upper bound: policy sees the true e_t.
+    "rma_stage1": {
+        "policy": ["state", "env_params"],
+        "critic": ["privileged_state", "env_params"],
+    },
+    # Direct-parameter comparison: policy sees true e_t without an encoder.
     "oracle": {
         "policy": ["state", "env_params"],
         "critic": ["privileged_state", "env_params"],
@@ -57,3 +61,13 @@ def ppo_config() -> config_dict.ConfigDict:
       run_name="",
       obs_groups=OBS_GROUPS["ppo"],
   )
+
+
+def rma_stage1_config() -> config_dict.ConfigDict:
+  """Use the baseline PPO budget/settings with a jointly trained RMA encoder."""
+  cfg = ppo_config()
+  cfg.obs_groups = OBS_GROUPS["rma_stage1"]
+  cfg.policy.class_name = "RMAActorCritic"
+  cfg.policy.latent_dim = 8
+  cfg.policy.encoder_hidden_dims = [256, 128]
+  return cfg

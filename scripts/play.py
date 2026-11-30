@@ -9,13 +9,13 @@ Examples:
       --params 0.8,0,1.0 --params2 0.2,0,1.0 --change_at 5
 """
 
-import glob
 import json
 import os
-import re
+import sys
 
 os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
-os.environ.setdefault("MUJOCO_GL", "egl")
+if sys.platform.startswith("linux"):
+  os.environ.setdefault("MUJOCO_GL", "egl")
 
 from absl import app, flags  # pylint: disable=g-import-not-at-top
 import jax
@@ -24,13 +24,11 @@ import mediapy as media
 import mujoco
 from mujoco_playground._src import wrapper_torch
 import numpy as np
-from rsl_rl.runners import OnPolicyRunner
 from tensordict import TensorDict
 import torch
 
-from rma_go1.config import ppo_config
+from rma_go1.inference import load_policy
 from rma_go1.envs import PARAM_NAMES, Go1RMA, default_config
-from rma_go1.wrapper import RSLRLWrapper
 
 _RUN = flags.DEFINE_string("run", None, "Run directory (runs/<run_name>).", required=True)
 _CKPT = flags.DEFINE_integer("checkpoint", -1, "Iteration to load; -1 = latest.")
@@ -48,15 +46,6 @@ def _parse(s):
   return None if s is None else jp.array([float(x) for x in s.split(",")])
 
 
-def _latest_ckpt(run_dir: str, it: int) -> str:
-  if it >= 0:
-    return os.path.join(run_dir, f"model_{it}.pt")
-  files = glob.glob(os.path.join(run_dir, "model_*.pt"))
-  if not files:
-    raise FileNotFoundError(f"No model_*.pt in {run_dir}")
-  return max(files, key=lambda f: int(re.findall(r"model_(\d+)\.pt", f)[0]))
-
-
 def main(argv):
   del argv
   run_dir = os.path.abspath(_RUN.value)
@@ -67,22 +56,15 @@ def main(argv):
 
   # Environment for evaluation.
   cfg = default_config()
+  cfg.update(run_cfg.get("env_config", {}))
   params, params2 = _parse(_PARAMS.value), _parse(_PARAMS2.value)
-  if params is not None:
-    cfg.dyn_config.resample_prob = 0.0
-    cfg.dyn_config.resample_on_fall = False
   overrides = dict(run_cfg.get("env_overrides") or {})
+  if params is not None:
+    overrides.update({"dyn_config.resample_prob": 0.0, "dyn_config.resample_on_fall": False})
   overrides["dyn_config.curriculum"] = False  # always evaluate on full range
   env = Go1RMA(config=cfg, config_overrides=overrides)
 
-  # Rebuild the policy through the runner (1 dummy env) and load weights.
-  train_cfg = ppo_config()
-  train_cfg.update(run_cfg["train_config"])
-  dummy = RSLRLWrapper(env, 1, 0, cfg.episode_length, 1, device_rank=device_rank)
-  runner = OnPolicyRunner(dummy, train_cfg.to_dict(), log_dir=None, device=device)
-  ckpt = _latest_ckpt(run_dir, _CKPT.value)
-  runner.load(ckpt)
-  policy = runner.get_inference_policy(device=device)
+  policy, _, ckpt = load_policy(run_dir, env, device, device_rank, _CKPT.value)
   print(f"Loaded {ckpt} (method={run_cfg['method']})")
 
   reset, step = jax.jit(env.reset), jax.jit(env.step)

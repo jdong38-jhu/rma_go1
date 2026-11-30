@@ -114,3 +114,69 @@ scripts/play.py            rollout, metrics, video
 scripts/check_env.py       environment sanity checks
 scripts/evaluate.py        batch evaluation on fixed / OOD / abrupt-change scenarios
 ```
+
+## Kailai's two-stage RMA training
+
+Use the same locked environment as the baseline. On Linux/NVIDIA run
+`uv --no-config sync --locked --extra cuda`. For a CPU integration check on
+macOS/arm64 use `uv --no-config sync --locked`. After sync, the commands below
+use the project interpreter directly so the selected extras stay installed.
+
+**1. Train the privileged base policy.** Use the same environment, curriculum,
+PPO settings and training budget as the team's baseline:
+
+```bash
+.venv/bin/python scripts/train.py --method rma_stage1 --seed 1
+```
+
+The encoder maps the **three already normalized** dynamics values to an
+8-dimensional latent. The actor takes the 45-D state (with Stage 1 running
+normalization) and this latent, then emits 12 joint commands. The critic uses
+the team's 120-D privileged state plus the three parameters. PPO updates both
+the encoder and actor. The environment supplies the training ranges
+`[0.25, 1.25]` for friction, `[0, 5]` kg for added trunk mass and `[0.7, 1.1]`
+for motor strength. The wrapper refreshes the parameter label after auto-reset
+from the values applied by the next physics step.
+
+**2. Train the adaptation network.** Set the run directory below to the Stage 1
+run printed by the training script. Check walking and velocity tracking before
+using it for a main experiment.
+
+```bash
+STAGE1='runs/REPLACE_WITH_STAGE1_RUN'
+.venv/bin/python scripts/train_adaptation.py --base_run "$STAGE1" --seed 1
+```
+
+At each control step the predictor estimates the latent from the **preceding
+25 pairs** of robot observations and actions (0.5 s at 50 Hz). Actions in the
+history are clipped to the same [-1, 1] commands applied by the simulator.
+The frozen actor uses the predicted latent to choose its next action. Only the
+predictor learns from the squared error against the frozen encoder's latent.
+History resets per robot at episode boundaries. Stage 2 defaults to sampling
+the full training range with the Stage 1 nuisance randomization setting. It
+saves a copy of the exact teacher checkpoint and its configuration under
+`base/` alongside `adaptation_<iteration>.pt`.
+
+**3. Compare the same walking policy with true and predicted latents.** Use
+the teacher bundled in this specific Stage 2 run as the true-latent oracle.
+The teammate's original `--method oracle` is a separate comparison that feeds
+the three parameters directly into a separately trained actor.
+
+```bash
+ADAPTED='runs/REPLACE_WITH_STAGE2_RUN'
+.venv/bin/python scripts/evaluate.py --runs "$ADAPTED/base,$ADAPTED"
+.venv/bin/python scripts/play.py --run "$ADAPTED" --params 0.8,0,1.0 \
+    --params2 0.25,4.5,0.7 --change_at 5
+```
+
+For a quick comparison use `--scenario chg_payload_add --num_envs 2` on
+`evaluate.py`. A short integration test can start with `--num_envs 2
+--num_steps_per_env 4 --num_mini_batches 1 --max_iterations 1` on Stage 1
+and `--num_envs 2 --steps_per_iteration 4 --minibatch_size 2 --max_iterations
+1` on Stage 2. Train and evaluate the full policies before drawing conclusions
+about falls, tracking, or recovery. Run the code and real simulator interface
+tests with `.venv/bin/python -m unittest discover -s tests`.
+
+For ensemble experiments, reuse the same Stage 1 checkpoint across predictors.
+The Stage 2 loader checks its SHA-256 and exposes the trained predictor and
+base actor. This branch implements the single-predictor RMA comparison.
