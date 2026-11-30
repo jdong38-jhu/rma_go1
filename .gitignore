@@ -3,3 +3,4 @@ __pycache__/
 *.egg-info/
 runs/
 *.mp4
+logs/
