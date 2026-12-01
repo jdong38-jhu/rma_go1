@@ -117,6 +117,25 @@ scripts/evaluate.py        batch evaluation on fixed / OOD / abrupt-change scena
 
 ## Kailai's two-stage RMA training
 
+### Progress as of November 30, 2026
+
+Both stages run in the team's Go1 simulator. On macOS arm64 CPU, Stage 1
+completed a PPO update with randomized friction, payload and motor strength.
+Stage 2 then used that frozen checkpoint to collect four new simulator
+transitions, update the predictor and save a checkpoint that could be reloaded.
+
+All 10 automated tests passed. The evaluation script also ran the PPO
+baseline, the Stage 1 true-latent policy and standard RMA through all 35
+configured scenarios using short-run checkpoints. These runs verify the
+training and evaluation code. Walking performance and recovery after a
+disturbance still need to be measured with fully trained policies.
+
+Next, train Stage 1 on the team's GPU and check velocity tracking. Use that
+checkpoint to train Stage 2, then compare the bundled teacher and adapted
+policy on identical scenarios. The ensemble and uncertainty gate are pending.
+
+### Training and evaluation
+
 Use the same locked environment as the baseline. On Linux/NVIDIA run
 `uv --no-config sync --locked --extra cuda`. For a CPU integration check on
 macOS/arm64 use `uv --no-config sync --locked`. After sync, the commands below
