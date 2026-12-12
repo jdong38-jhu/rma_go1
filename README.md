@@ -145,7 +145,7 @@ use the project interpreter directly so the selected extras stay installed.
 PPO settings and training budget as the team's baseline:
 
 ```bash
-.venv/bin/python scripts/train.py --method rma_stage1 --seed 1
+.venv/bin/python scripts/train.py --method rma_stage1 --seed 1 --max_iterations 2000
 ```
 
 The encoder maps the **three already normalized** dynamics values to an
