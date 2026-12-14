@@ -15,10 +15,9 @@ Results are printed and saved to <first run>/eval_<timestamp>.csv
 
 import csv
 import datetime
-import glob
 import json
 import os
-import re
+from pathlib import Path
 import warnings
 
 os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
@@ -28,14 +27,13 @@ import jax
 import jax.numpy as jp
 from mujoco_playground._src import wrapper_torch
 import numpy as np
-from rsl_rl.runners import OnPolicyRunner
 from tensordict import TensorDict
 import torch
 
-from rma_go1.config import ppo_config
+from rma_go1.inference import load_policy
 from rma_go1.envs import Go1RMA, default_config
-from rma_go1.wrapper import RSLRLWrapper
 
+_SCENARIO = flags.DEFINE_string("scenario", None, "Run only the named scenario (default: all).")
 _RUNS = flags.DEFINE_string("runs", None, "Comma-separated run dirs.", required=True)
 _NUM_ENVS = flags.DEFINE_integer("num_envs", 128, "Envs per scenario.")
 _SECONDS = flags.DEFINE_float("seconds", 10.0, "Rollout length [s].")
@@ -61,23 +59,6 @@ SCENARIOS += [
     ("chg_motor_weak", "change", (0.8, 0.0, 1.0), (0.8, 0.0, 0.7)),
     ("chg_all_hard", "change", (0.8, 0.0, 1.0), (0.25, 4.5, 0.7)),
 ]
-
-
-def _latest_ckpt(run_dir):
-  files = glob.glob(os.path.join(run_dir, "model_*.pt"))
-  return max(files, key=lambda f: int(re.findall(r"model_(\d+)\.pt", f)[0]))
-
-
-def _load_policy(run_dir, env, device, device_rank):
-  with open(os.path.join(run_dir, "run_config.json"), encoding="utf-8") as f:
-    run_cfg = json.load(f)
-  train_cfg = ppo_config()
-  train_cfg.update(run_cfg["train_config"])
-  dummy = RSLRLWrapper(env, 1, 0, 1000, 1, device_rank=device_rank)
-  runner = OnPolicyRunner(dummy, train_cfg.to_dict(), log_dir=None, device=device)
-  ckpt = _latest_ckpt(run_dir)
-  runner.load(ckpt)
-  return runner.get_inference_policy(device=device), run_cfg, ckpt
 
 
 def _rollout(env, policy, params_a, params_b, has_change, seed):
@@ -107,6 +88,8 @@ def _rollout(env, policy, params_a, params_b, has_change, seed):
     with torch.no_grad():
       action = torch.clip(policy(obs), -1.0, 1.0)
     state = step(state, wrapper_torch._torch_to_jax(action))  # pylint: disable=protected-access
+    if hasattr(policy, "reset"):
+      policy.reset(wrapper_torch._jax_to_torch(state.done).bool())
     alive &= ~np.array(state.done, dtype=bool)
     vx.append(np.array(state.info["base_linvel"][:, 0]))
     alive_hist.append(alive.copy())
@@ -126,39 +109,42 @@ def main(argv):
   device = "cuda:0" if torch.cuda.is_available() else "cpu"
   device_rank = 0 if device.startswith("cuda") else None
 
-  cfg = default_config()
-  cfg.dyn_config.resample_prob = 0.0
-  cfg.dyn_config.resample_on_fall = False
-  cfg.dyn_config.curriculum = False
-
+  scenarios = [s for s in SCENARIOS if _SCENARIO.value in (None, s[0])]
+  if not scenarios:
+    raise ValueError(f"Unknown scenario: {_SCENARIO.value}")
   k = _NUM_ENVS.value
-  params_a = jp.array(np.repeat([s[2] for s in SCENARIOS], k, axis=0), dtype=jp.float32)
+  params_a = jp.array(np.repeat([s[2] for s in scenarios], k, axis=0), dtype=jp.float32)
   params_b = jp.array(
-      np.repeat([s[3] if s[3] else s[2] for s in SCENARIOS], k, axis=0),
+      np.repeat([s[3] if s[3] else s[2] for s in scenarios], k, axis=0),
       dtype=jp.float32,
   )
-  has_change = jp.array(np.repeat([s[3] is not None for s in SCENARIOS], k))
+  has_change = jp.array(np.repeat([s[3] is not None for s in scenarios], k))
 
   rows = []
   for run_dir in [r.strip() for r in _RUNS.value.split(",") if r.strip()]:
     run_dir = os.path.abspath(run_dir)
     with open(os.path.join(run_dir, "run_config.json"), encoding="utf-8") as f:
-      overrides = dict(json.load(f).get("env_overrides") or {})
+      saved = json.load(f)
+    cfg = default_config()
+    cfg.update(saved.get("env_config", {}))
+    overrides = dict(saved.get("env_overrides") or {})
     overrides.update({
         "dyn_config.resample_prob": 0.0,
         "dyn_config.resample_on_fall": False,
         "dyn_config.curriculum": False,
     })
     env = Go1RMA(config=cfg, config_overrides=overrides)
-    policy, run_cfg, ckpt = _load_policy(run_dir, env, device, device_rank)
-    print(f"\n== {os.path.basename(run_dir)} ({run_cfg['method']}), {os.path.basename(ckpt)}")
+    policy, run_cfg, ckpt = load_policy(run_dir, env, device, device_rank)
+    path = Path(run_dir)
+    run_label = f"{path.parent.name}/base" if path.name == "base" else path.name
+    print(f"\n== {run_label} ({run_cfg['method']}), {os.path.basename(ckpt)}")
     vx, alive, change_step = _rollout(env, policy, params_a, params_b, has_change, _SEED.value)
     t2 = int(2.0 / env.dt)
-    for i, (name, group, pa, pb) in enumerate(SCENARIOS):
+    for i, (name, group, pa, pb) in enumerate(scenarios):
       sl = slice(i * k, (i + 1) * k)
       v, a = vx[:, sl], alive[:, sl]
       row = {
-          "run": os.path.basename(run_dir), "method": run_cfg["method"],
+          "run": run_label, "method": run_cfg["method"],
           "seed": run_cfg["seed"], "scenario": name, "group": group,
           "params": "/".join(map(str, pa)), "params_after": "/".join(map(str, pb)) if pb else "",
           "fall_rate": float(1.0 - a[-1].mean()),
@@ -176,13 +162,13 @@ def main(argv):
   methods = {r["run"]: r["method"] for r in rows}
   print("\n" + " " * 26 + "".join(f"{methods[r]:>24s}" for r in runs))
   print(f"{'scenario':26s}" + "".join(f"{'fall  vx_err  post':>24s}" for _ in runs))
-  for name, *_ in SCENARIOS:
+  for name, *_ in scenarios:
     line = f"{name:26s}"
     for r in runs:
       x = next(row for row in rows if row["run"] == r and row["scenario"] == name)
       line += f"{x['fall_rate']:>8.2f}{x['vx_err']:>8.3f}{x['vx_err_post']:>8.3f}"
     print(line)
-  for group in ("in_dist", "ood", "change"):
+  for group in dict.fromkeys(s[1] for s in scenarios):
     line = f"{'MEAN ' + group:26s}"
     for r in runs:
       g = [x for x in rows if x["run"] == r and x["group"] == group]
