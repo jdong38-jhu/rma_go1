@@ -145,7 +145,7 @@ use the project interpreter directly so the selected extras stay installed.
 PPO settings and training budget as the team's baseline:
 
 ```bash
-.venv/bin/python scripts/train.py --method rma_stage1 --seed 1
+train.py --method rma_stage1 --seed <s> --suffix gated --max_iterations 2000
 ```
 
 The encoder maps the **three already normalized** dynamics values to an
@@ -163,7 +163,7 @@ using it for a main experiment.
 
 ```bash
 STAGE1='runs/REPLACE_WITH_STAGE1_RUN'
-.venv/bin/python scripts/train.py --method rma_stage1 --seed <s> --suffix gated --max_iterations 2000
+train_adaptation.py --base_run "$STAGE1" --seed <s>
 ```
 
 At each control step the predictor estimates the latent from the **preceding
