@@ -1,0 +1,351 @@
+{
+  "method": "rma",
+  "stage": 2,
+  "seed": 4,
+  "num_envs": 8192,
+  "nuisance_dr": true,
+  "env_config": {
+    "Kd": 0.5,
+    "Kp": 35.0,
+    "action_repeat": 1,
+    "action_scale": 0.5,
+    "command_config": {
+      "a": [
+        1.5,
+        0.8,
+        1.2
+      ],
+      "b": [
+        0.9,
+        0.25,
+        0.5
+      ]
+    },
+    "ctrl_dt": 0.02,
+    "dyn_config": {
+      "curriculum": false,
+      "curriculum_down": 0.5,
+      "curriculum_ema_steps": 250,
+      "curriculum_ramp_steps": 8000,
+      "curriculum_up": 0.75,
+      "friction_range": [
+        0.25,
+        1.25
+      ],
+      "motor_strength_range": [
+        0.7,
+        1.1
+      ],
+      "payload_range": [
+        0.0,
+        5.0
+      ],
+      "resample_on_fall": true,
+      "resample_prob": 0.004
+    },
+    "episode_length": 1000,
+    "history_len": 1,
+    "impl": "jax",
+    "include_base_linvel": false,
+    "naconmax": 32768,
+    "njmax": 40,
+    "noise_config": {
+      "level": 1.0,
+      "scales": {
+        "gravity": 0.05,
+        "gyro": 0.2,
+        "joint_pos": 0.03,
+        "joint_vel": 1.5,
+        "linvel": 0.1
+      }
+    },
+    "pert_config": {
+      "enable": false,
+      "kick_durations": [
+        0.05,
+        0.2
+      ],
+      "kick_wait_times": [
+        1.0,
+        3.0
+      ],
+      "velocity_kick": [
+        0.0,
+        3.0
+      ]
+    },
+    "reward_config": {
+      "max_foot_height": 0.1,
+      "scales": {
+        "action_rate": -0.01,
+        "ang_vel_xy": -0.05,
+        "dof_pos_limits": -1.0,
+        "energy": -0.001,
+        "feet_air_time": 0.1,
+        "feet_clearance": -2.0,
+        "feet_height": -0.2,
+        "feet_slip": -0.1,
+        "lin_vel_z": -0.5,
+        "orientation": -5.0,
+        "pose": 0.5,
+        "stand_still": -1.0,
+        "termination": -1.0,
+        "torques": -0.0002,
+        "tracking_ang_vel": 0.5,
+        "tracking_lin_vel": 1.0
+      },
+      "tracking_sigma": 0.25
+    },
+    "sim_dt": 0.004,
+    "soft_joint_pos_limit_factor": 0.95
+  },
+  "env_overrides": {
+    "dyn_config.curriculum": false
+  },
+  "train_config": {
+    "algorithm": {
+      "class_name": "PPO",
+      "clip_param": 0.2,
+      "desired_kl": 0.01,
+      "entropy_coef": 0.001,
+      "gamma": 0.97,
+      "lam": 0.95,
+      "learning_rate": 0.0003,
+      "max_grad_norm": 1.0,
+      "num_learning_epochs": 4,
+      "num_mini_batches": 32,
+      "schedule": "fixed",
+      "use_clipped_value_loss": true,
+      "value_loss_coef": 1.0
+    },
+    "empirical_normalization": true,
+    "experiment_name": "rma_go1",
+    "max_iterations": 2000,
+    "num_steps_per_env": 20,
+    "obs_groups": {
+      "critic": [
+        "privileged_state",
+        "env_params"
+      ],
+      "policy": [
+        "state",
+        "env_params"
+      ]
+    },
+    "policy": {
+      "activation": "elu",
+      "actor_hidden_dims": [
+        512,
+        256,
+        128
+      ],
+      "class_name": "RMAActorCritic",
+      "critic_hidden_dims": [
+        512,
+        256,
+        128
+      ],
+      "encoder_hidden_dims": [
+        256,
+        128
+      ],
+      "init_noise_std": 1.0,
+      "latent_dim": 8
+    },
+    "run_name": "20261213-152549-rma_stage1-s4",
+    "runner_class_name": "OnPolicyRunner",
+    "save_interval": 50,
+    "seed": 4
+  },
+  "base_run": "base",
+  "base_checkpoint": "base/model_1999.pt",
+  "base_sha256": "93e70d56959cb0cf0c58610ad043f3135cd153c0d3e78d4a6bb9b1ee7d3e2007",
+  "base_run_config": {
+    "method": "rma_stage1",
+    "seed": 4,
+    "num_envs": 8192,
+    "nuisance_dr": true,
+    "env_overrides": null,
+    "git": "b791431",
+    "env_config": {
+      "Kd": 0.5,
+      "Kp": 35.0,
+      "action_repeat": 1,
+      "action_scale": 0.5,
+      "command_config": {
+        "a": [
+          1.5,
+          0.8,
+          1.2
+        ],
+        "b": [
+          0.9,
+          0.25,
+          0.5
+        ]
+      },
+      "ctrl_dt": 0.02,
+      "dyn_config": {
+        "curriculum": true,
+        "curriculum_down": 0.5,
+        "curriculum_ema_steps": 250,
+        "curriculum_ramp_steps": 8000,
+        "curriculum_up": 0.75,
+        "friction_range": [
+          0.25,
+          1.25
+        ],
+        "motor_strength_range": [
+          0.7,
+          1.1
+        ],
+        "payload_range": [
+          0.0,
+          5.0
+        ],
+        "resample_on_fall": true,
+        "resample_prob": 0.004
+      },
+      "episode_length": 1000,
+      "history_len": 1,
+      "impl": "jax",
+      "include_base_linvel": false,
+      "naconmax": 32768,
+      "njmax": 40,
+      "noise_config": {
+        "level": 1.0,
+        "scales": {
+          "gravity": 0.05,
+          "gyro": 0.2,
+          "joint_pos": 0.03,
+          "joint_vel": 1.5,
+          "linvel": 0.1
+        }
+      },
+      "pert_config": {
+        "enable": false,
+        "kick_durations": [
+          0.05,
+          0.2
+        ],
+        "kick_wait_times": [
+          1.0,
+          3.0
+        ],
+        "velocity_kick": [
+          0.0,
+          3.0
+        ]
+      },
+      "reward_config": {
+        "max_foot_height": 0.1,
+        "scales": {
+          "action_rate": -0.01,
+          "ang_vel_xy": -0.05,
+          "dof_pos_limits": -1.0,
+          "energy": -0.001,
+          "feet_air_time": 0.1,
+          "feet_clearance": -2.0,
+          "feet_height": -0.2,
+          "feet_slip": -0.1,
+          "lin_vel_z": -0.5,
+          "orientation": -5.0,
+          "pose": 0.5,
+          "stand_still": -1.0,
+          "termination": -1.0,
+          "torques": -0.0002,
+          "tracking_ang_vel": 0.5,
+          "tracking_lin_vel": 1.0
+        },
+        "tracking_sigma": 0.25
+      },
+      "sim_dt": 0.004,
+      "soft_joint_pos_limit_factor": 0.95
+    },
+    "train_config": {
+      "algorithm": {
+        "class_name": "PPO",
+        "clip_param": 0.2,
+        "desired_kl": 0.01,
+        "entropy_coef": 0.001,
+        "gamma": 0.97,
+        "lam": 0.95,
+        "learning_rate": 0.0003,
+        "max_grad_norm": 1.0,
+        "num_learning_epochs": 4,
+        "num_mini_batches": 32,
+        "schedule": "fixed",
+        "use_clipped_value_loss": true,
+        "value_loss_coef": 1.0
+      },
+      "empirical_normalization": true,
+      "experiment_name": "rma_go1",
+      "max_iterations": 2000,
+      "num_steps_per_env": 20,
+      "obs_groups": {
+        "critic": [
+          "privileged_state",
+          "env_params"
+        ],
+        "policy": [
+          "state",
+          "env_params"
+        ]
+      },
+      "policy": {
+        "activation": "elu",
+        "actor_hidden_dims": [
+          512,
+          256,
+          128
+        ],
+        "class_name": "RMAActorCritic",
+        "critic_hidden_dims": [
+          512,
+          256,
+          128
+        ],
+        "encoder_hidden_dims": [
+          256,
+          128
+        ],
+        "init_noise_std": 1.0,
+        "latent_dim": 8
+      },
+      "run_name": "20261213-152549-rma_stage1-s4",
+      "runner_class_name": "OnPolicyRunner",
+      "save_interval": 50,
+      "seed": 4
+    }
+  },
+  "adaptation_config": {
+    "control_dt": 0.02,
+    "history_seconds": 0.5,
+    "history_steps": 25,
+    "state_dim": 45,
+    "action_dim": 12,
+    "latent_dim": 8,
+    "channels": 32
+  },
+  "adaptation_training": {
+    "base_run": "runs/seed-4-8443094/20261213-152549-rma_stage1-s4",
+    "checkpoint": "1999",
+    "num_envs": 8192,
+    "max_iterations": 1000,
+    "steps_per_iteration": 20,
+    "minibatch_size": 1024,
+    "epochs": 1,
+    "learning_rate": 0.0005,
+    "channels": 32,
+    "seed": 4,
+    "device": null,
+    "logdir": "runs/seed-4-8443094",
+    "suffix": null,
+    "save_interval": 50,
+    "log_interval": 10,
+    "no_nuisance_dr": false,
+    "env_overrides": null,
+    "validate_tensors": false
+  },
+  "action_convention": "raw_state+clipped_actions[-1,1]"
+}

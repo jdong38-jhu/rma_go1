@@ -117,22 +117,37 @@ scripts/evaluate.py        batch evaluation on fixed / OOD / abrupt-change scena
 
 ## Kailai's two-stage RMA training
 
-### Progress as of November 30, 2026
+### Trained checkpoints for seeds 1–5
 
-Both stages run in the team's Go1 simulator. On macOS arm64 CPU, Stage 1
-completed a PPO update with randomized friction, payload and motor strength.
-Stage 2 then used that frozen checkpoint to collect four new simulator
-transitions, update the predictor and save a checkpoint that could be reloaded.
+[Download or browse the five paired runs](checkpoints/rma/). Each seed has
+2,000 Stage 1 PPO updates and 1,000 Stage 2 adaptation updates. The Stage 1
+file is named `model_1999.pt` because indexing starts at zero. Stage 2 saves
+`adaptation_1000.pt` and a matching copy of the Stage 1 policy in `base/`.
+Keep the entire Stage 2 directory together when moving a model.
 
-All 10 automated tests passed. The evaluation script also ran the PPO
-baseline, the Stage 1 true-latent policy and standard RMA through all 35
-configured scenarios using short-run checkpoints. These runs verify the
-training and evaluation code. Walking performance and recovery after a
-disturbance still need to be measured with fully trained policies.
+| Seed | Privileged policy | RMA policy |
+|---|---|---|
+| 1 | [Stage 1](checkpoints/rma/seed-1/stage1/) | [Stage 2](checkpoints/rma/seed-1/stage2/) |
+| 2 | [Stage 1](checkpoints/rma/seed-2/stage1/) | [Stage 2](checkpoints/rma/seed-2/stage2/) |
+| 3 | [Stage 1](checkpoints/rma/seed-3/stage1/) | [Stage 2](checkpoints/rma/seed-3/stage2/) |
+| 4 | [Stage 1](checkpoints/rma/seed-4/stage1/) | [Stage 2](checkpoints/rma/seed-4/stage2/) |
+| 5 | [Stage 1](checkpoints/rma/seed-5/stage1/) | [Stage 2](checkpoints/rma/seed-5/stage2/) |
 
-Next, train Stage 1 on the team's GPU and check velocity tracking. Use that
-checkpoint to train Stage 2, then compare the bundled teacher and adapted
-policy on identical scenarios. The ensemble and uncertainty gate are pending.
+Seed 1 resumed after 1,250 updates with a simulator reset and completed
+750 more updates on an H100. Seeds 2–5 ran continuously on T4 GPUs.
+These are independent single-predictor policies. The five-seed comparison
+against PPO is still pending.
+
+To compare both stages across all seeds, run this from the repository root
+after environment setup. The CSV includes the training seed and method.
+
+```bash
+RUNS=$(printf '%s,' checkpoints/rma/seed-[1-5]/stage[12])
+.venv/bin/python scripts/evaluate.py --runs "${RUNS%,}"
+```
+
+To verify the ten final weights, run
+`(cd checkpoints/rma && shasum -a 256 -c SHA256SUMS)`.
 
 ### Training and evaluation
 
@@ -145,7 +160,8 @@ use the project interpreter directly so the selected extras stay installed.
 PPO settings and training budget as the team's baseline:
 
 ```bash
-train.py --method rma_stage1 --seed <s> --suffix gated --max_iterations 2000
+SEED=1
+.venv/bin/python scripts/train.py --method rma_stage1 --seed "$SEED" --num_envs 8192 --max_iterations 2000
 ```
 
 The encoder maps the **three already normalized** dynamics values to an
@@ -163,7 +179,7 @@ using it for a main experiment.
 
 ```bash
 STAGE1='runs/REPLACE_WITH_STAGE1_RUN'
-train_adaptation.py --base_run "$STAGE1" --seed <s>
+.venv/bin/python scripts/train_adaptation.py --base_run "$STAGE1" --seed "$SEED" --num_envs 8192 --max_iterations 1000
 ```
 
 At each control step the predictor estimates the latent from the **preceding
@@ -182,7 +198,7 @@ The teammate's original `--method oracle` is a separate comparison that feeds
 the three parameters directly into a separately trained actor.
 
 ```bash
-ADAPTED='runs/REPLACE_WITH_STAGE2_RUN'
+ADAPTED='checkpoints/rma/seed-1/stage2'
 .venv/bin/python scripts/evaluate.py --runs "$ADAPTED/base,$ADAPTED"
 .venv/bin/python scripts/play.py --run "$ADAPTED" --params 0.8,0,1.0 \
     --params2 0.25,4.5,0.7 --change_at 5
