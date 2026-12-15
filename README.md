@@ -112,8 +112,36 @@ rma_go1/wrapper.py         RSL-RL wrapper that forwards all obs groups
 scripts/train.py           training
 scripts/play.py            rollout, metrics, video
 scripts/check_env.py       environment sanity checks
-scripts/evaluate.py        batch evaluation on fixed / OOD / abrupt-change scenarios
+scripts/evaluate.py        batch evaluation (in-range / OOD / abrupt change / push; test & val splits)
+scripts/aggregate.py       mean ± 95% CI over seeds from evaluate.py CSVs
 ```
+
+## Evaluation protocol
+
+```bash
+# One seed: PPO, RMA and the oracle (same Stage 1 with the true latent).
+uv --no-config run python scripts/evaluate.py \
+    --runs <ppo_seed_s>,<rma_seed_s>/stage2,<rma_seed_s>/stage2/base
+# Validation scenarios (tune thresholds, e.g. the uncertainty gate, here only)
+uv --no-config run python scripts/evaluate.py --split val --runs ...
+# Mean ± 95% CI over seeds (per scenario group, or --by scenario)
+uv --no-config run python scripts/aggregate.py --csv "runs/**/eval_test_*.csv,checkpoints/**/eval_test_*.csv" --out results/test.md
+```
+
+* Command 1.0 m/s forward (default `--vx`). 1.5 m/s is the edge of the
+  training command range; RMA Stage 1 seeds 3 and 5 do not reach it.
+* Test split (39 scenarios): 27 in-range e_t combinations, 4 out-of-range,
+  4 abrupt e_t changes and 4 lateral pushes (100/125/150 N on easy dynamics,
+  125 N on hard dynamics; 0.2 s at t = 5 s). Pushes are test-time
+  disturbances only and are not part of e_t. The validation split uses
+  different values.
+* Metrics: fall rate; |vx - cmd| over alive steps (2 s .. event / end);
+  the same error for 2 s after the event; recovery time (vx stays >= 80% of
+  its pre-event mean for 1 s) and the fraction of envs that recovered;
+  unclipped return. `vx_err` is conditional on survival, so read it together
+  with the fall rate.
+* No nuisance randomisation at evaluation (nominal robot); 128 envs per
+  scenario; evaluation seed 0.
 
 ## Kailai's two-stage RMA training
 
