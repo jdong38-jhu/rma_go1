@@ -1,0 +1,7 @@
+group,method,mean_return,fall_rate,n_episodes
+in_dist,ensemble_mean,13.759623029680727,0.0,864
+in_dist,uncertainty_gate,13.762777627811124,0.0,864
+ood,ensemble_mean,9.620257585180703,0.25,128
+ood,uncertainty_gate,9.439460387778155,0.265625,128
+change,ensemble_mean,13.939817753232575,0.0,128
+change,uncertainty_gate,13.877339274011888,0.0078125,128
